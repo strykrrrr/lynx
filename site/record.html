@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lynx track record</title>
+  <meta name="description" content="Every coin Lynx scanned, what it said, and what happened 24 hours later.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="Lynx home">
+        <img class="mark mark-img" src="assets/logo.png" alt="" hidden
+             onload="this.hidden=false; this.nextElementSibling.remove()" onerror="this.remove()">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M9 4 L17 17 L31 17 L39 4 L40 22 Q42 38 24 44 Q6 38 8 22 Z" fill="currentColor"/>
+          <path d="M13 26 Q17 22 21 26 Q17 29 13 26 Z M27 26 Q31 22 35 26 Q31 29 27 26 Z" fill="var(--night)"/>
+        </svg>
+        <span>Lynx</span>
+      </a>
+      <nav class="nav" aria-label="Main"><a href="./">Scanner</a><a href="./#how">How it works</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero record-hero">
+      <div class="hero-copy">
+        <p class="kicker">Public record</p>
+        <h1>Every call, checked a day later.</h1>
+        <p class="lede">Lynx logs each coin it scans, then looks again 24 hours later to see what happened. Hits and misses both stay on the board.</p>
+      </div>
+    </section>
+
+    <section class="card" id="stats"><p class="status">Loading the record…</p></section>
+    <section class="card" id="table-card" hidden>
+      <h3>Recent scans</h3>
+      <div class="table-wrap"><table id="table"><thead><tr>
+        <th>Coin</th><th>Verdict</th><th>Score</th><th>Scanned</th><th>A day later</th>
+      </tr></thead><tbody></tbody></table></div>
+    </section>
+  </main>
+
+  <footer class="foot"><p>Risk signals only, not financial advice.</p><a href="./">Back to the scanner</a></footer>
+  <script type="module" src="js/record.mjs"></script>
+</body>
+</html>
