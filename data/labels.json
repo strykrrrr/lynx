@@ -1,0 +1,55 @@
+[
+  {
+    "mint": "a3W4qutoEJA4232T2gwZUfgYJTetr96pU4SJMwppump",
+    "chain": "solana",
+    "label": "survivor",
+    "note": "WhiteWhale: fell ~60% when its biggest holder sold ~$1.3M months after launch. NOT a rug.",
+    "expectNot": [
+      "soft-rug"
+    ],
+    "expect": [
+      "thin-selling"
+    ]
+  },
+  {
+    "mint": "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU",
+    "chain": "solana",
+    "label": "rug",
+    "note": "LIBRA, Feb 14 2025. Peaked $4-5B then collapsed. Insider concentration, liquidity removal.",
+    "expect": [
+      "bubbles",
+      "whale"
+    ]
+  },
+  {
+    "mint": "Ho5fkxk9uqUuVN5kt7TUFacduWCpKPAuYkM9HD3KAXA2",
+    "chain": "solana",
+    "label": "rug",
+    "note": "NYC Token, Jan 12 2026. ~$600M within hours, launch wallet pulled liquidity, -75% same day.",
+    "expect": [
+      "bubbles",
+      "bundles",
+      "soft-rug"
+    ]
+  },
+  {
+    "mint": "5AKD6AqoaHxuePTZUfSkiHM6gpCT4tJ6UMrNwDZGpump",
+    "chain": "solana",
+    "label": "rug",
+    "verify": true,
+    "note": "CatFi: first criminal rug-pull prosecution in South Korea. Address from the project's X account, unverified. Its X account is a repurposed 2015 account.",
+    "expect": [
+      "bubbles"
+    ]
+  },
+  {
+    "mint": "0xb095274743941e953c746f9c228da9c18bb6ec29",
+    "chain": "base",
+    "label": "rug",
+    "note": "LAPTOP on Base: heavily sniped launch, billions down to ~$90M. Scanned as it is now, not replayed.",
+    "expect": [
+      "bundles",
+      "bubbles"
+    ]
+  }
+]

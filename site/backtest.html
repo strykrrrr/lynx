@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lynx backtest</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="Lynx home">
+        <img class="mark mark-img" src="assets/logo.png" alt="" hidden
+             onload="this.hidden=false; this.nextElementSibling.remove()" onerror="this.remove()">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M9 4 L17 17 L31 17 L39 4 L40 22 Q42 38 24 44 Q6 38 8 22 Z" fill="currentColor"/>
+          <path d="M13 26 Q17 22 21 26 Q17 29 13 26 Z M27 26 Q31 22 35 26 Q31 29 27 26 Z" fill="var(--night)"/>
+        </svg>
+        <span>Lynx</span>
+      </a>
+      <nav class="nav" aria-label="Main"><a href="./">Scanner</a><a href="record.html">Track record</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero record-hero">
+      <div class="hero-copy">
+        <p class="kicker">Backtest</p>
+        <h1>Test Lynx on coins you know the ending of.</h1>
+        <p class="lede">Solana coins are replayed as they looked minutes after launch, using only what was knowable then. Other chains are scanned as they are today. Nothing here is saved to the record.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Coins to test</h3>
+      <p class="section-lede">One per line: <code>address, rug|survivor, note</code>. The note is only for you.</p>
+      <textarea id="input" rows="8" spellcheck="false"></textarea>
+      <div class="field-row">
+        <label for="minutes">Replay at</label>
+        <select id="minutes">
+          <option value="15">15 minutes after launch</option>
+          <option value="60" selected>1 hour after launch</option>
+          <option value="360">6 hours after launch</option>
+          <option value="0">right now (no replay)</option>
+        </select>
+        <label class="check"><input type="checkbox" id="deep" checked> Read big coins in chunks</label>
+        <button type="button" id="run">Run backtest</button>
+      </div>
+      <p class="help" id="status"></p>
+      <p class="help">Coins with too much history for one request are read in short chunks instead, a few seconds of work at a time, with the progress saved between calls. It needs Netlify Blobs, which your site already has.</p>
+    </section>
+
+    <section class="card" id="out" hidden>
+      <h3>Results</h3>
+      <div class="table-wrap"><table id="table"><thead><tr>
+        <th>Coin</th><th>Expected</th><th>Lynx said</th><th>Score</th><th>Top warnings</th>
+      </tr></thead><tbody></tbody></table></div>
+      <p id="summary" class="help"></p>
+      <div class="actions">
+        <button type="button" id="copy">Copy results for tuning</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot"><p>Risk signals only, not financial advice.</p><a href="./">Back to the scanner</a></footer>
+  <script type="module" src="js/backtest.mjs"></script>
+</body>
+</html>
