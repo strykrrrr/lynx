@@ -474,3 +474,34 @@ code { background: var(--ridge-2); padding: .1rem .35rem; border-radius: 5px; fo
 }
 .banner img { display: block; width: 100%; height: auto; }
 @media (max-width: 40rem) { .banner { display: none; } }
+
+/* ---- wallet PnL and positions ---- */
+.pnl-stats dd.ok { color: var(--clear); } .pnl-stats dd.bad { color: var(--avoid); }
+.positions-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.positions-head h3 { margin: 0; }
+.positions-tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.seg { display: inline-flex; background: var(--night-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.seg button { background: transparent; color: var(--mist); border: 0; padding: .45rem .75rem; font-weight: 700; font-size: .85rem; border-radius: 8px; }
+.seg button.on { background: var(--ridge-2); color: var(--cream); }
+.positions-tools .sort { background: var(--ridge-2); color: var(--cream); border: 1px solid var(--line); border-radius: 9px; padding: .5rem .6rem; font: 400 .9rem var(--body); }
+.positions td.status { font-weight: 700; font-size: .85rem; }
+.positions td.status.open { color: var(--clear); }
+.positions td.status.partial { color: var(--risky); }
+.positions td.status.closed { color: var(--mist); }
+.positions td small { color: var(--mist); }
+.positions td.ok { color: var(--clear); } .positions td.bad { color: var(--avoid); }
+.load-full { background: var(--ridge); color: var(--cream); border: 1px solid var(--line); padding: .7rem 1rem; }
+.full-status { margin-left: .5rem; }
+
+/* ---- positions ---- */
+.positions-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-bottom: .5rem; }
+.positions-head h3 { margin: 0 auto 0 0; }
+.filters { display: inline-flex; background: var(--night-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.filters button { background: transparent; color: var(--mist); border: 0; padding: .45rem .8rem; font-weight: 700; font-size: .88rem; border-radius: 8px; }
+.filters button.on { background: var(--ridge-2); color: var(--cream); }
+.sort { background: var(--ridge-2); color: var(--cream); border: 1px solid var(--line); border-radius: 9px; padding: .5rem .6rem; font: 400 .9rem/1 var(--body); }
+.history-note { color: var(--mist); font-size: .9rem; margin: 0 0 .5rem; }
+.positions td.status-open { color: var(--clear); }
+.positions td.status-partial { color: var(--risky); }
+.positions td.status-closed { color: var(--mist); }
+#wchain { background: var(--ridge-2); color: var(--cream); border: 1px solid var(--line); border-radius: 9px; padding: .7rem .6rem; font: 400 .95rem/1 var(--body); }

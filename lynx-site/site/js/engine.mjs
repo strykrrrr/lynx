@@ -64,7 +64,7 @@ export const WEIGHTS = {
   "Chart": 8, "Sell-off": 12,                        // Chart 20
   "Copy trading": 8,                                 // who the crowd is following
   "Coordinated selling": 15,                         // Patterns 15
-  "Liquidity": 7, "Liquidity lock": 5,               // Liquidity 12
+  "Liquidity": 7, "Liquidity lock": 5, "Liquidity owner": 12,   // Liquidity 24
   "Organic signs": 10,                               // positive evidence, or its absence
   "Socials": 6, "Chatter": 4,                        // Socials 10
   "Authorities": 0,                                  // warnings only
@@ -501,20 +501,26 @@ function checkInsiderCluster(d) {
 function checkHoldings(d) {
   const r = newResult("Holdings");
   const ign = ignored(d);
-  const top = d.holders.filter((h) => !ign.has(h.wallet));
+  const locked = d.holders.filter((h) => h.lockedBy && !ign.has(h.wallet));
+  for (const h of locked)
+    r.lines.push(`${pct(h.amount / d.totalSupply)} is held by ${h.lockedBy}, not a wallet that can sell freely`);
+  const top = d.holders.filter((h) => !ign.has(h.wallet) && !h.lockedBy);
   if (!top.length) return r;
   const top1 = top[0].amount / d.totalSupply;
   const top10 = sum(top.slice(0, 10).map((h) => h.amount)) / d.totalSupply;
   const poolShare = sum(d.holders.filter((h) => ign.has(h.wallet)).map((h) => h.amount)) / d.totalSupply;
   r.risk = clamp(Math.max((top10 - 0.2) / 0.4, (top1 - 0.05) / 0.2));
-  r.lines.push(`Top 10 holders own ${pct(top10)}, the biggest wallet owns ${pct(top1)}`);
+  r.lines.push(`Top 10 holders own ${pct(top10)}, the biggest wallet owns ${pct(top1)}` +
+    (d.holdersSampled ? " (among the wallets Lynx sampled, not the full holder list)" : ""));
   if (poolShare > 0) r.lines.push(`The pool holds ${pct(poolShare)} of supply`);
+  // A sample can't show how spread the supply is, so don't judge that from one.
+  if (d.holdersSampled) r.risk = Math.min(r.risk, 0.5);
 
   const age = d.nowTs && d.launchTs ? d.nowTs - d.launchTs : null;
   const young = age !== null && age < SETTINGS.youngCoinSec;
   // Real young coins always have some big early holders. Almost none, with the
   // supply outside the pool, means it was split across many wallets.
-  if (young && top10 < 0.03 && poolShare < 0.5) {
+  if (young && top10 < 0.03 && poolShare < 0.5 && !d.holdersSampled) {
     r.risk = Math.max(r.risk, 0.8);
     r.banner(HIGH, "Holders look farmed",
       `The top 10 wallets hold only ${pct(top10)} of a brand-new coin. The supply looks split across ` +
@@ -824,6 +830,55 @@ function checkLiquidity(d) {
   return r;
 }
 
+// Who supplied the liquidity, and did they take it back? Launches like LIBRA
+// were rugged this way: the team provided the pool themselves, then withdrew it.
+// Selling-based checks can't see that, so it gets its own.
+function checkLiquidityOwner(d) {
+  const r = newResult("Liquidity owner");
+  const events = d.liquidityEvents || [];
+  if (!events.length) {
+    r.lines.push("No liquidity added or pulled outside the launchpad in the history Lynx read");
+    return r;
+  }
+  const team = insiderSet(d, { fundingRoot, ignored, bundleSlots: SETTINGS.bundleSlots });
+  const adds = events.filter((e) => e.kind === "add");
+  const removes = events.filter((e) => e.kind === "remove");
+  const added = sum(adds.map((e) => e.tokenAmount));
+  const teamAdded = sum(adds.filter((e) => team.has(e.wallet)).map((e) => e.tokenAmount));
+  const teamRemoves = removes.filter((e) => team.has(e.wallet));
+  const pulledUsd = sum(teamRemoves.map((e) => e.quoteUsd || 0));
+  const pulledSol = sum(teamRemoves.map((e) => e.quoteSol || 0));
+  const teamShare = added ? teamAdded / added : 0;
+  const locked = (d.launch?.lpLockedPct ?? 0) >= 90;
+
+  if (adds.length) r.lines.push(`${adds.length} liquidity deposit${adds.length === 1 ? "" : "s"}; ` +
+    `${pct(teamShare)} of the tokens deposited came from the dev or launch wallets`);
+  if (removes.length) r.lines.push(`${removes.length} withdrawal${removes.length === 1 ? "" : "s"}, ` +
+    `${teamRemoves.length} of them by the dev or launch wallets`);
+  if (pulledUsd || pulledSol)
+    r.lines.push(`The team took back about ${pulledUsd ? usd(pulledUsd) : ""}${pulledUsd && pulledSol ? " and " : ""}` +
+      `${pulledSol ? `${pulledSol.toFixed(1)} SOL` : ""}`);
+
+  if (teamRemoves.length) {
+    r.risk = 1;
+    r.alert = true;
+    r.banner(CRITICAL, "The team pulled liquidity",
+      "Wallets tied to the launch withdrew liquidity from the pool" +
+      (pulledUsd || pulledSol ? `, taking back ${pulledUsd ? usd(pulledUsd) : `${pulledSol.toFixed(1)} SOL`}` : "") +
+      ". That's the money buyers paid in, leaving with the people who set the coin up.", "lp-pulled");
+    return r;
+  }
+  if (teamShare >= 0.5 && !locked) {
+    r.risk = 0.8;
+    r.banner(HIGH, "The team is the liquidity",
+      `${pct(teamShare)} of the pool's tokens were deposited by the dev or launch wallets, and it isn't locked. ` +
+      "They can withdraw it, and everything buyers paid in with it, whenever they choose.", "lp-team");
+    return r;
+  }
+  r.risk = removes.length ? 0.3 : 0;
+  return r;
+}
+
 // Coins still on a launchpad curve have no LP to lock yet. After they move to a
 // normal pool, unlocked liquidity means someone can pull it.
 function checkLiquidityLock(d) {
@@ -923,7 +978,7 @@ export const ALL_CHECKS = [
   checkAuthorities, checkContract, checkDevHistory, checkDevBehavior, checkBundles,
   checkLinkedHolders, checkInsiderCluster, checkHoldings, checkRealVolume, checkTradeSizes, checkFeesPaid,
   checkActivity, checkMarketCapBacking, checkCoordinatedSelling, checkLiquidity,
-  checkLiquidityLock,
+  checkLiquidityLock, checkLiquidityOwner,
 ];
 
 // ============================================================================
@@ -1101,6 +1156,46 @@ export function scan(rawInput) {
     checkSocials(d, newResult, sev),
     checkChatter(d, newResult, sev, onchainBanners),
   ];
+  // An established coin isn't a launch. Bundles, launch-hour bots and fresh
+  // wallets say little about a months-old, nine-figure token, and big holders on
+  // one are usually team or treasury allocations. Those checks count for less.
+  const listedAt = d.market?.pairCreatedTs || d.launchTs;
+  const ageDays = d.nowTs && listedAt ? (d.nowTs - listedAt) / 86_400 : 0;
+  const established = ageDays >= 14 && (d.market?.marketCapUsd || 0) >= 20_000_000 &&
+    (d.market?.liquidityUsd || 0) >= 100_000;
+  const LAUNCH_CHECKS = new Set(["Bundles", "Real volume", "Trade sizes", "Fees paid", "New wallets",
+    "Copy trading", "Coordinated selling", "Insider cluster", "Wallet clusters", "Holdings", "Activity"]);
+  if (established) {
+    // a chart pattern on a big old coin is a warning, not proof of a rug
+    for (const r of results)
+      if (r.name === "Chart")
+        r.banners = r.banners.map((b) => b.key === "pump-dump-cycles" || b.key === "staircase"
+          ? { ...b, severity: HIGH, meaning: b.meaning + " (On an established coin this matters less than on a new launch.)" }
+          : b);
+    // big coins also trade on exchanges, so on-chain liquidity understates them
+    for (const r of results)
+      if (r.name === "Liquidity")
+        r.banners = r.banners.map((b) => b.key === "thin-liquidity"
+          ? { ...b, severity: WATCH, meaning: b.meaning + " Large coins also trade on exchanges, so this understates the real market." }
+          : b);
+    for (const r of results) {
+      if (!LAUNCH_CHECKS.has(r.name)) continue;
+      if (r.risk != null) r.risk *= 0.35;
+      r.banners = r.banners.map((b) => ({
+        ...b,
+        severity: b.severity === CRITICAL ? HIGH : WATCH,
+        meaning: b.meaning + " (On an established coin this matters less than on a new launch.)",
+      }));
+    }
+    const note = newResult("Established coin");
+    note.banner(WATCH, "Established coin",
+      `This coin is ${Math.round(ageDays)} days old with a ${usd(d.market.marketCapUsd)} market cap. ` +
+      "Lynx's launch checks are built for new coins, so they count for less here. Big holders on coins like " +
+      "this are often team or treasury allocations: check whether they're locked and when they unlock.",
+      "established");
+    results.push(note);
+  }
+
   const byName = Object.fromEntries(results.map((r) => [r.name, r]));
   const organic = organicSignals(d, byName);
 
@@ -1188,6 +1283,7 @@ export function scan(rawInput) {
     organic,
     drivers,
     tooEarly,
+    established,
     partialHistory: !!d.partialHistory,
     chainName: d.chainName || null,
     launch: d.launch || null,

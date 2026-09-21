@@ -8,10 +8,13 @@ import {
 import { gatherSocial } from "./social-fetch.mjs";
 import { readJob as defaultRead, saveJob as defaultSave } from "./store.mjs";
 
-const STEP_MS = 6_500;          // work done per call, inside any function limit
-const PAGE_LIMIT = 40;          // pages of history per step, at most
-const FUNDERS_PER_STEP = 60;
-const MAX_TRADES = 60_000;      // stop collecting if a coin is truly enormous
+const STEP_MS = 5_000;          // work per call, leaving room to save inside a 10s limit
+const PAGE_LIMIT = 25;          // pages of history per step, at most
+const FUNDERS_PER_STEP = 40;
+// The whole job is saved after every step, so it has to stay small. A few
+// thousand trades is plenty to judge a launch: the first minutes are what matter.
+const MAX_TRADES = 6_000;
+const MAX_WANTED = 150;         // wallets traced for funding
 
 const env = (k) => globalThis.Netlify?.env?.get?.(k) ?? process.env[k];
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -20,6 +23,8 @@ export function progressOf(job) {
   if (!job) return "";
   if (job.state === "collecting")
     return `read ${job.pagesRead} pages, ${job.trades.length} trades so far`;
+  if (job.state === "enriching" && job.capped)
+    return `read the first ${job.trades.length} trades (enough to judge the launch), now tracing wallets`;
   if (job.state === "enriching")
     return `tracing wallets (${Object.keys(job.funders || {}).length} of ${job.wanted?.length || 0})`;
   if (job.state === "done") return "finished";
@@ -31,7 +36,7 @@ export async function startJob({ mint, minutes = 60 }, io = {}) {
   const id = newId();
   const job = {
     id, mint, minutes, state: "new", created: Date.now(),
-    pagesRead: 0, cursor: null, trades: [], transfers: [], poolCounts: {},
+    pagesRead: 0, cursor: null, trades: [], transfers: [], liquidity: [], poolCounts: {},
     funders: {}, fundedAt: {}, wanted: null, funderIndex: 0,
   };
   const ok = await saveJob(id, job);
@@ -74,13 +79,18 @@ export async function stepJob(id, io = {}) {
         pages++;
         job.pagesRead++;
         if (!page.length) { job.state = "enriching"; break; }
-        const { trades, transfers, pools } = parseActivity(page, job.mint);
+        const { trades, transfers, counterparties, liquidity } = parseActivity(page, job.mint);
+        job.liquidity = job.liquidity || [];
+        for (const l of liquidity || []) if (l.ts <= job.asOf) job.liquidity.push(l);
         for (const t of trades) if (t.ts <= job.asOf) job.trades.push(t);
         for (const t of transfers) if (t.ts <= job.asOf) job.transfers.push(t);
-        for (const p of pools) job.poolCounts[p] = (job.poolCounts[p] || 0) + 1;
+        // count per trade, across every page, so the pool is found reliably
+        for (const [w, n] of Object.entries(counterparties || {}))
+          job.poolCounts[w] = (job.poolCounts[w] || 0) + n;
         job.cursor = page[page.length - 1].signature;
         const last = page[page.length - 1].timestamp;
-        if (last > job.asOf || page.length < 100 || job.trades.length > MAX_TRADES) { job.state = "enriching"; break; }
+        if (job.trades.length > MAX_TRADES) { job.capped = true; job.state = "enriching"; break; }
+        if (last > job.asOf || page.length < 100) { job.state = "enriching"; break; }
       }
       await saveJob(id, job);
       return job;
@@ -89,11 +99,11 @@ export async function stepJob(id, io = {}) {
     // 3. trace the wallets that matter, in batches
     if (job.state === "enriching") {
       const pools = new Set(Object.entries(job.poolCounts)
-        .filter(([, n]) => job.trades.length && n >= 0.2 * job.trades.length).map(([w]) => w));
+        .filter(([, n]) => n >= Math.max(20, 0.05 * job.trades.length)).map(([w]) => w));
       if (!job.wanted) {
         const early = job.trades.filter((t) => t.side === "buy" && t.slot <= job.launchSlot + 1).map((t) => t.wallet);
         const sellers = job.trades.filter((t) => t.side === "sell").map((t) => t.wallet);
-        job.wanted = [...new Set([job.dev, ...early, ...sellers])].filter((w) => w && !pools.has(w)).slice(0, 600);
+        job.wanted = [...new Set([job.dev, ...early, ...sellers])].filter((w) => w && !pools.has(w)).slice(0, MAX_WANTED);
       }
       const slice = job.wanted.slice(job.funderIndex, job.funderIndex + FUNDERS_PER_STEP);
       if (slice.length) {
@@ -111,8 +121,10 @@ export async function stepJob(id, io = {}) {
 
     // 4. the extras, then score it
     if (job.state === "finishing") {
-      const pools = [...new Set(Object.entries(job.poolCounts)
-        .filter(([, n]) => job.trades.length && n >= 0.2 * job.trades.length).map(([w]) => w))];
+      // the curve and, after graduation, the AMM pool: any counterparty on a
+      // meaningful share of trades
+      const minHits = Math.max(20, 0.05 * job.trades.length);
+      const pools = Object.entries(job.poolCounts).filter(([, n]) => n >= minHits).map(([w]) => w);
       const poolSet = new Set(pools);
       const launchWallets = [...new Set(job.trades
         .filter((t) => t.side === "buy" && t.slot <= job.launchSlot + 1).map((t) => t.wallet))]
@@ -141,10 +153,12 @@ export async function stepJob(id, io = {}) {
         balances: {}, bundleFlows: flows, pastLaunches: past,
         exclude: pools, market: live ? mk.market : null, social, candles: chartCandles,
         rugcheck: rc, launch: null,
+        liquidityEvents: job.liquidity || [],
       };
-      const result = { ...scan(token), replayedAt: job.asOf, minutesAfterLaunch: job.minutes || null, chunked: true };
+      const result = { ...scan(token), replayedAt: job.asOf, minutesAfterLaunch: job.minutes || null, chunked: true,
+        sampled: !!job.capped, tradesRead: job.trades.length };
       const finished = { ...job, state: "done", finished: Date.now(), result,
-        trades: [], transfers: [], wanted: null };   // drop the bulk, keep the answer
+        trades: [], transfers: [], liquidity: [], wanted: null };   // drop the bulk, keep the answer
       await saveJob(id, finished);
       return finished;
     }

@@ -63,3 +63,34 @@ test("a chunked scan keeps stepping until it's done", async () => {
   assert.deepEqual(seen, ["collecting", "collecting", "enriching", "finishing", "done"]);
   assert.equal(progress.length, 4);
 });
+
+test("a step that crashes is retried instead of freezing the page", async () => {
+  const { deepReplay } = await import("../site/js/backtest.mjs");
+  let calls = 0;
+  const fetcher = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (!body.id) return { ok: true, status: 202, headers: { get: () => "application/json" }, json: async () => ({ id: "j" }) };
+    calls++;
+    if (calls <= 2)   // the platform killed the step: plain-text 502
+      return { ok: false, status: 502, headers: { get: () => "text/plain" }, json: async () => { throw new Error("not json"); } };
+    return { ok: true, status: 200, headers: { get: () => "application/json" },
+      json: async () => ({ state: "done", result: { verdict: "avoid" } }) };
+  };
+  const messages = [];
+  const res = await deepReplay("So1", 60, { fetcher, onWait: (_, m) => messages.push(m) });
+  assert.equal(res.verdict, "avoid", "it recovered and finished");
+  assert.ok(messages.some((m) => /retrying/.test(m)));
+});
+
+test("a step that keeps failing ends with an error, not a hang", async () => {
+  const { deepReplay } = await import("../site/js/backtest.mjs");
+  const fetcher = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (!body.id) return { ok: true, status: 202, headers: { get: () => "application/json" }, json: async () => ({ id: "j" }) };
+    return { ok: false, status: 502, headers: { get: () => "text/plain" }, json: async () => { throw new Error("x"); } };
+  };
+  const started = Date.now();
+  const res = await deepReplay("So1", 60, { fetcher });
+  assert.match(res.error, /kept failing/);
+  assert.ok(Date.now() - started < 20_000);
+});

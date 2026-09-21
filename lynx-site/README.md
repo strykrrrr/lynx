@@ -106,6 +106,7 @@ its score jumps 25 points, or a critical warning appears.
 | `TELEGRAM_BOT_TOKEN` | The Telegram bot and watchlist alerts | Free |
 | `TELEGRAM_WEBHOOK_SECRET` | Optional: rejects webhook calls that aren't from Telegram | Free |
 | `RPC_BSC` | Optional: your own BNB Chain RPC (a public one is used otherwise) | Usually free |
+| `RPC_ETHEREUM` | Optional for coin scans, Alchemy needed for Ethereum wallet checks | Alchemy free tier |
 | `RPC_BASE` | Optional: your own Base RPC (a public one is used otherwise) | Usually free |
 | `RPC_ROBINHOOD` | Robinhood Chain scans (a free public endpoint is used otherwise) | Alchemy free tier |
 | `X_BEARER_TOKEN` | Reads recent X posts about the coin: farmed shilling, copy-paste raids, warnings with proof, criticism without proof, brand-new project accounts | Pay per use on the official X API, roughly $0.005 per post read and $0.01 per profile lookup. A scan reads up to 50 posts, so budget roughly $0.25–0.75 per coin. Results are reused for 30 minutes, and each server instance caps itself at 30 X searches an hour. Set a spending limit in the X developer console. |

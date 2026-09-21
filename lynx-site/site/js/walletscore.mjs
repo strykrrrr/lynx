@@ -52,6 +52,37 @@ export function botSignals(positions, meta = {}) {
   return { signs, isBot: signs.length >= 2, perDay: perDay ? Math.round(perDay) : null };
 }
 
+// Profit and loss for one position, in the chain's own coin (SOL, ETH, BNB).
+// Cost is spread over what they bought, so a half-sold position is split into
+// what they've banked and what's still riding.
+export function positionPnl(p) {
+  const bought = p.bought || 0;
+  const sold = Math.min(p.sold || 0, bought || Infinity);
+  const remaining = Math.max(0, bought - sold);
+  const soldShare = bought ? sold / bought : (p.received > 0 ? 1 : 0);
+  const costOfSold = p.spent * soldShare;
+  const costOfRest = p.spent - costOfSold;
+  const realized = (p.received || 0) - costOfSold;
+  const price = p.priceNow ?? p.priceNative ?? null;
+  const valueNow = price != null && remaining > 0 ? remaining * price : (remaining > 0 ? null : 0);
+  const unrealized = valueNow != null && remaining > 0 ? valueNow - costOfRest : (remaining > 0 ? null : 0);
+  const total = realized + (unrealized ?? 0);
+  // Holding, partly out, or fully out.
+  const status = soldShare >= 0.98 ? "closed" : sold > 0 ? "partial" : "open";
+  return {
+    status,
+    open: status !== "closed",
+    remaining,
+    soldShare: Math.round(soldShare * 100) / 100,
+    realized: round2(realized),
+    unrealized: unrealized == null ? null : round2(unrealized),
+    total: round2(total),
+    pct: p.spent ? Math.round((total / p.spent) * 1000) / 10 : null,
+    valueNow: valueNow == null ? null : round2(valueNow),
+  };
+}
+const round2 = (x) => Math.round(x * 100) / 100;
+
 export function summarise(positions) {
   const closed = positions.filter((p) => p.sold > 0 && p.spent > 0);
   const wins = closed.filter((p) => p.received > p.spent);
@@ -62,7 +93,29 @@ export function summarise(positions) {
   const dead = known.filter((p) => p.dead);
   const stillHolding = positions.filter((p) => p.sold === 0 && p.spent > 0);
 
+  // How much of their money went in during launch minutes. Count alone hides this:
+  // two first-minute buys can be most of what a wallet ever spends.
+  const totalSpent = sum(positions.map((p) => p.spent));
+  const earlySpent = sum(snipes.map((p) => p.spent));
+  const biggest = [...positions].sort((a, b) => b.spent - a.spent)[0];
+
+  const pnls = positions.map((p) => ({ p, pnl: positionPnl(p) }));
+  const ranked = [...pnls].sort((a, b) => b.pnl.total - a.pnl.total);
+  const label = (x) => x && ({ mint: x.p.mint, symbol: x.p.symbol || "", total: x.pnl.total, pct: x.pnl.pct });
+
   return {
+    realizedPnl: round2(sum(pnls.map((x) => x.pnl.realized))),
+    unrealizedPnl: pnls.some((x) => x.pnl.unrealized != null)
+      ? round2(sum(pnls.map((x) => x.pnl.unrealized ?? 0))) : null,
+    totalPnl: round2(sum(pnls.map((x) => x.pnl.total))),
+    openPositions: pnls.filter((x) => x.pnl.status === "open").length,
+    partialPositions: pnls.filter((x) => x.pnl.status === "partial").length,
+    closedPositions: pnls.filter((x) => x.pnl.status === "closed").length,
+    bestTrade: label(ranked[0]),
+    worstTrade: label(ranked[ranked.length - 1]),
+    earlySpendShare: totalSpent ? earlySpent / totalSpent : 0,
+    earlySpentSol: Math.round(earlySpent * 100) / 100,
+    biggestWasEarly: !!(biggest && biggest.secondsAfterLaunch != null && biggest.secondsAfterLaunch <= WALLET_SETTINGS.sniperSec),
     tokens: positions.length,
     closed: closed.length,
     winRate: closed.length ? wins.length / closed.length : null,
@@ -84,6 +137,8 @@ export function describeWallet(s, bot = { signs: [] }) {
   if (s.tokens < WALLET_SETTINGS.minTokens) return { label: "Too little history", tone: "unknown" };
   if (s.sniperRate >= WALLET_SETTINGS.sniperHeavy && s.flipRate >= 0.5)
     return { label: "Sniper", tone: "bad" };
+  if (s.snipes >= 2 && (s.earlySpendShare >= 0.4 || s.biggestWasEarly))
+    return { label: "Big early bets", tone: "mixed" };
   if (s.deadRate != null && s.deadRate >= WALLET_SETTINGS.deadHeavy && s.sniperRate >= 0.15)
     return { label: "Launch farmer", tone: "bad" };
   if (s.medianHoldSec != null && s.medianHoldSec <= WALLET_SETTINGS.quickFlipSec)
@@ -109,6 +164,13 @@ export function walletNotes(s, bot = { signs: [] }) {
     notes.push({ tone: "bad", text: `Bought within a minute of launch on ${pct(s.sniperRate)} of their coins (${s.snipes}). Copying them puts you in after the part they profit from.` });
   else if (s.snipes > 0)
     notes.push({ tone: "mixed", text: `Was in the first minute on ${s.snipes} of ${s.tokens} coins.` });
+  if (s.snipes >= 2 && (s.earlySpendShare >= 0.4 || s.biggestWasEarly))
+    notes.push({
+      tone: "bad",
+      text: `${pct(s.earlySpendShare)} of everything they spent (${s.earlySpentSol} SOL) went in during the first minute of a launch` +
+        (s.biggestWasEarly ? ", including their biggest position" : "") +
+        ". Sizing up only when it's that early is what informed money looks like, or a very fast sniper. Either way, you can't get their price.",
+    });
 
   if (s.medianHoldSec != null) {
     const mins = Math.round(s.medianHoldSec / 60);
@@ -158,6 +220,11 @@ export function copyVerdict(s, bot = { signs: [] }) {
     return {
       verdict: "avoid", headline: "This wallet farms launches",
       advice: "Most of what they buy is dead now, and they're early on it. That's a volume game, not a call you can follow.",
+    };
+  if (kind.label === "Big early bets")
+    return {
+      verdict: "risky", headline: "Their big money goes in at launch",
+      advice: "Most of what they spend lands in the first minute, at prices you can't reach. Following their later trades is fine; chasing their launch buys means buying what they're selling.",
     };
   if (kind.label === "Fast scalper")
     return {

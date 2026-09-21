@@ -28,15 +28,39 @@ export async function deepReplay(address, minutes, { fetcher = fetch, onWait = (
   const started = await startedRes.json();
   if (!started.id) return { error: started.error || "couldn't start the scan", unavailable: true };
 
+  let failures = 0;
   for (let i = 0; i < maxSteps; i++) {
-    const res = await post({ id: started.id });
-    const job = await res.json();
+    let job;
+    try {
+      const res = await post({ id: started.id });
+      const isJson = (res.headers?.get?.("content-type") || "application/json").includes("application/json");
+      if (!isJson) throw new Error(`step returned ${res.status}`);
+      job = await res.json();
+      if (res.status >= 500 && !job.state) throw new Error(job.error || `step returned ${res.status}`);
+    } catch (e) {
+      // the progress is saved, so a crashed step can simply be tried again
+      failures++;
+      onWait(i, `a step didn't finish, retrying (${failures} of 4)`);
+      if (failures >= 4) return { error: `the scan kept failing: ${String(e?.message || e).slice(0, 80)}` };
+      await new Promise((r) => setTimeout(r, 1500 * failures));
+      continue;
+    }
+    failures = 0;
     if (job.state === "done") return job.result;
     if (job.state === "failed") return { error: job.error || "the scan failed" };
     if (job.state === "unknown") return { error: "the job expired, try again" };
     onWait(i, job.progress || job.state);
   }
   return { error: "this coin has more history than the scan budget allows" };
+}
+
+// A replay that saw too little to judge is as bad as one that failed: read it
+// properly in chunks instead of trusting a thin answer.
+export function needsDeepScan(res, { isEvm, minutes, deep }) {
+  if (!deep || isEvm || !(minutes > 0)) return false;
+  if (res.error) return true;
+  const checksWithData = (res.checks || []).filter((c) => c.risk != null).length;
+  return (res.coverage ?? 1) < 0.6 || checksWithData < 8;
 }
 
 export function judge(row, res) {
@@ -91,12 +115,13 @@ async function run() {
     }
     // coins with huge history can't be read inside the 10s function limit:
     // fall back to the background replay, which gets minutes instead of seconds
-    if (res.error && !isEvm && minutes > 0 && deep) {
+    if (needsDeepScan(res, { isEvm, minutes, deep })) {
       $("#status").textContent = `Coin ${i + 1} needs a chunked scan, this can take a few minutes…`;
       const deepResult = await deepReplay(row.address, minutes, {
         onWait: (n, progress) => { $("#status").textContent = `Deep scan of coin ${i + 1}: ${progress} (step ${n + 1})`; },
       });
       if (!deepResult.unavailable) res = deepResult;
+      if (res.sampled) row.note = `${row.note ? row.note + "; " : ""}read first ${res.tradesRead} trades`;
     }
     const outcome = judge(row, res);
     collected.push({

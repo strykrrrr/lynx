@@ -114,7 +114,10 @@ test("a full EVM scan runs from mocked RPC data", async () => {
       return reply("0x" + ZERO.slice(2).padStart(64, "0"));
     }
     if (body.method === "eth_blockNumber") return reply("0x" + (200).toString(16));
-    if (body.method === "eth_getCode") return reply("0x6080604052");
+    if (body.method === "eth_getCode") {
+      const who = String(body.params[0]).toLowerCase();
+      return reply(who === POOL || who === TOKEN ? "0x6080604052" : "0x");   // only contracts have code
+    }
     if (body.method === "eth_getLogs") return reply(logs);
     if (body.method === "eth_getBlockByNumber") return reply({ timestamp: "0x" + (1_700_000_000 + Number(BigInt(body.params[0]))).toString(16) });
     throw new Error("unexpected " + body.method);
@@ -179,4 +182,26 @@ test("a scan survives a data source failing", async () => {
   assert.equal(res.status, 200, JSON.stringify(body).slice(0, 200));
   assert.ok(body.verdict);                        // still answered
   assert.ok(body.checks.length > 5);
+});
+
+test("swaps through a shared contract count as trades, and the contract isn't a holder", async () => {
+  const { splitTransfers } = await import("../netlify/shared/evm.mjs");
+  const MANAGER = "0x9999999999999999999999999999999999999999";   // a v4-style PoolManager
+  const ROUTER = "0x8888888888888888888888888888888888888888";
+  const transfers = decodeTransfers([
+    log(MANAGER, BUYER, 100, 3), log(BUYER, MANAGER, 40, 4),
+    log(MANAGER, ROUTER, 5, 5),                                   // contract to contract: routing, not a trade
+    log(DEV, BUYER, 10, 6),                                       // a plain move
+  ]);
+  const { trades, moves } = splitTransfers(transfers, new Set([MANAGER, ROUTER]), 18, 1, new Map());
+  assert.deepEqual(trades.map((t) => [t.side, t.wallet]), [["buy", BUYER], ["sell", BUYER]]);
+  assert.equal(moves.length, 1);
+});
+
+test("Ethereum is a supported chain, with its own RPC setting", async () => {
+  const { EVM_CHAINS, resolveRpcUrls } = await import("../netlify/shared/evm.mjs");
+  assert.ok(EVM_CHAINS.ethereum);
+  assert.equal(EVM_CHAINS.ethereum.rpcEnv, "RPC_ETHEREUM");
+  assert.equal(resolveRpcUrls("alch_abcdefghijklmnop", EVM_CHAINS.ethereum)[0],
+    "https://eth-mainnet.g.alchemy.com/v2/alch_abcdefghijklmnop");
 });

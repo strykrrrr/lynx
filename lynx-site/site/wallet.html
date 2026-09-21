@@ -38,10 +38,19 @@
         <form id="wallet-form" class="scan" autocomplete="off">
           <label for="addr">Wallet address</label>
           <div class="field">
-            <input id="addr" name="addr" spellcheck="false" placeholder="Paste a Solana wallet address">
+            <label class="sr-only" for="wchain">Chain</label>
+            <select id="wchain" title="Chain">
+              <option value="auto">Auto</option>
+              <option value="solana">Solana</option>
+              <option value="ethereum">Ethereum</option>
+              <option value="base">Base</option>
+              <option value="bsc">BNB Chain</option>
+              <option value="robinhood">Robinhood</option>
+            </select>
+            <input id="addr" name="addr" spellcheck="false" placeholder="Paste a wallet address">
             <button type="submit" id="check">Check wallet</button>
           </div>
-          <p class="help">Works for any wallet: a leaderboard trader, whoever is leading a pump, or your own.</p>
+          <p class="help">Works for any wallet: a leaderboard trader, whoever is leading a pump, or your own. Ethereum-style wallets need an Alchemy RPC set for that chain.</p>
         </form>
       </div>
     </section>
@@ -77,11 +86,33 @@
       <ul class="notes"></ul>
     </div>
 
+    <div class="card pnl-card">
+      <h3>Profit and loss</h3>
+      <dl class="market pnl-stats"></dl>
+    </div>
+
     <div class="card recent-card">
-      <h3>Recent positions</h3>
+      <div class="positions-head">
+        <h3>Positions</h3>
+        <div class="positions-tools">
+          <div class="seg" role="group" aria-label="Show">
+            <button type="button" data-filter="all" class="on">All</button>
+            <button type="button" data-filter="holding">Still holding</button>
+            <button type="button" data-filter="closed">Closed</button>
+          </div>
+          <select class="sort" aria-label="Sort">
+            <option value="newest">Newest</option>
+            <option value="best">Best PnL</option>
+            <option value="worst">Worst PnL</option>
+            <option value="biggest">Biggest</option>
+          </select>
+        </div>
+      </div>
       <div class="table-wrap"><table class="positions"><thead><tr>
-        <th>Coin</th><th>In</th><th>Out</th><th>Held</th><th>Entry</th><th>Now</th>
+        <th>Coin</th><th>Status</th><th>In</th><th>Out</th><th>PnL</th><th>Held</th><th>Entry</th><th>Now</th>
       </tr></thead><tbody></tbody></table></div>
+      <p class="help history-note"></p>
+      <div class="actions"><button type="button" class="load-full">Load full history</button><span class="full-status help"></span></div>
     </div>
 
     <div class="actions">

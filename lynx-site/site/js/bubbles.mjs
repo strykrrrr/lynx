@@ -73,16 +73,43 @@ export function walletClusters(d, { ignored, fundingRoot, heldOf: heldFallback }
     if (!byRoot.has(root)) byRoot.set(root, []);
     byRoot.get(root).push(w);
   }
-  // A source that funded dozens of wallets here is an exchange, a router or a
-  // bot service, not one person. Linking through it would merge the whole map.
+  // A source that funded dozens of wallets is usually an exchange: its customers
+  // hold little and buy whenever. A sniper's boss wallet looks the same from the
+  // outside, but its wallets hold a lot and buy together near launch. Only the
+  // first kind is left out.
   const services = [];
+  const holdingOf = (w) => {
+    const h = d.holders.find((x) => x.wallet === w);
+    return h ? h.amount : (heldFallback ? heldFallback(w) : 0);
+  };
+  const firstBuyOf = new Map();
+  for (const t of d.trades)
+    if (t.side === "buy" && !firstBuyOf.has(t.wallet)) firstBuyOf.set(t.wallet, t.ts);
   for (const [root, members] of byRoot) {
-    if (members.length >= BUBBLE_SETTINGS.serviceFunder) { services.push({ root, size: members.length }); continue; }
+    if (members.length >= BUBBLE_SETTINGS.serviceFunder) {
+      const held = sum(members.map(holdingOf)) / (d.totalSupply || 1);
+      const early = members.filter((w) => {
+        const ts = firstBuyOf.get(w);
+        return ts != null && d.launchTs && ts - d.launchTs <= 600;
+      }).length / members.length;
+      if (held < 0.05 && early < 0.5) { services.push({ root, size: members.length }); continue; }
+    }
     for (const w of members) link(w, members[0], "funding");
     if (known.has(root)) link(root, members[0], "funding");
   }
-  // 2. token transfers between wallets
-  for (const t of d.transfers) link(t.src, t.dst, "transfer");
+  // 2. token transfers between wallets. An address that swaps tokens with dozens
+  // of others is a router, bridge or exchange wallet: linking through it would
+  // merge every trader into one blob, so it's left out.
+  const degree = new Map();
+  for (const t of d.transfers)
+    for (const [a, b] of [[t.src, t.dst], [t.dst, t.src]]) {
+      if (!degree.has(a)) degree.set(a, new Set());
+      degree.get(a).add(b);
+    }
+  const hubs = new Set([...degree.entries()]
+    .filter(([, peers]) => peers.size >= BUBBLE_SETTINGS.serviceFunder).map(([a]) => a));
+  for (const t of d.transfers)
+    if (!hubs.has(t.src) && !hubs.has(t.dst)) link(t.src, t.dst, "transfer");
 
   // group up and measure
   // Exact balances exist only for the holders we fetched; for everyone else,
@@ -125,6 +152,7 @@ export function walletClusters(d, { ignored, fundingRoot, heldOf: heldFallback }
     clusteredSupply: sum(clusters.map((c) => c.held)),
     clusteredSold: sum(clusters.map((c) => c.sold)),
     services,
+    hubs: hubs.size,
     holdersChecked: holders.length,
     holdersLinked: holdersInClusters.length,
     linkedHolderShare: holders.length ? holdersInClusters.length / holders.length : 0,
@@ -274,6 +302,7 @@ export function checkBubbles(d, newResult, { CRITICAL, HIGH, WATCH }, helpers) {
   if (b.holdersChecked) r.lines.push(`${b.holdersLinked} of the top ${b.holdersChecked} holders belong to a group`);
   const links = Object.entries(b.linkTypes).map(([k, n]) => `${n} by ${k}`).join(", ");
   if (links) r.lines.push(`Links found: ${links}`);
+  if (b.hubs) r.lines.push(`${b.hubs} address${b.hubs === 1 ? "" : "es"} swapped tokens with dozens of wallets (a router, bridge or exchange), so ${b.hubs === 1 ? "it isn't" : "they aren't"} used to link wallets`);
   for (const s2 of b.services.slice(0, 2))
     r.lines.push(`${s2.size} wallets came from one busy source (an exchange, router or bot service), so they're not grouped together`);
 

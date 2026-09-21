@@ -67,3 +67,32 @@ test("a big coin is read in chunks and still gets scored", async () => {
   assert.equal(current.result.chunked, true);
   assert.deepEqual(current.trades, []);        // bulk dropped once finished
 });
+
+test("the bonding curve and the pool it graduates into are never counted as holders", async () => {
+  const { rebuildHolders } = await import("../netlify/functions/scan.mjs");
+  const supply = 1e9;
+  const trades = [
+    { wallet: "buyer1", side: "buy", tokenAmount: 2e7, ts: 1, slot: 1 },
+    { wallet: "buyer2", side: "buy", tokenAmount: 1e7, ts: 2, slot: 2 },
+  ];
+  const transfers = [
+    { src: "Mint", dst: "Curve", amount: 8e8, ts: 0, slot: 0 },           // supply lands in the curve
+    { src: "Curve", dst: "AmmPool", amount: 2e8, ts: 9, slot: 9 },        // graduation
+  ];
+  const holders = rebuildHolders(trades, transfers, supply, new Set(["Curve"]));
+  const names = holders.map((h) => h.wallet);
+  assert.ok(!names.includes("Curve"));
+  assert.ok(!names.includes("AmmPool"), "the pool it graduated into is excluded too");
+  assert.deepEqual(names, ["buyer1", "buyer2"]);
+});
+
+test("pool detection adds up counterparties across every page", async () => {
+  const { parseActivity } = await import("../netlify/functions/scan.mjs");
+  const mk = (i) => ({
+    signature: `s${i}`, feePayer: `W${i}`, timestamp: i, slot: i, type: "SWAP", fee: 5000,
+    tokenTransfers: [{ mint: "M", fromUserAccount: "Curve", toUserAccount: `W${i}`, tokenAmount: 10 }],
+    accountData: [{ account: `W${i}`, nativeBalanceChange: -1e8 }],
+  });
+  const { counterparties } = parseActivity(Array.from({ length: 30 }, (_, i) => mk(i)), "M");
+  assert.equal(counterparties.Curve, 30, "one count per trade, not per page");
+});

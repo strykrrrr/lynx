@@ -219,7 +219,27 @@ export function helius(key) {
       .filter((h) => h.wallet && h.amount > 0);
   }
 
-  return { history, fundings, balances, mintInfo, topHolders };
+  // Who owns the big holder accounts? Supply locked in a vesting program or held
+  // by a multisig treasury isn't the same as a whale that can sell today.
+  const LOCKERS = {
+    strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m: "Streamflow vesting",
+    LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn: "Jupiter Lock",
+    SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf: "Squads multisig",
+  };
+  async function holderOwners(holders) {
+    const top = holders.slice(0, 10);
+    if (!top.length) return holders;
+    try {
+      const info = (await rpc("getMultipleAccounts", [top.map((h) => h.wallet), { encoding: "base64" }]))?.value || [];
+      top.forEach((h, i) => {
+        const program = info[i]?.owner;
+        if (program && LOCKERS[program]) h.lockedBy = LOCKERS[program];
+      });
+    } catch { /* leave them unlabelled */ }
+    return holders;
+  }
+
+  return { history, fundings, balances, mintInfo, topHolders, holderOwners };
 }
 
 // ---- DEX Screener -------------------------------------------------------------
@@ -400,6 +420,18 @@ async function aliveSet(addresses) {
 
 // ---- parsing ------------------------------------------------------------------
 export function rebuildHolders(trades, transfers, supply, poolSet) {
+  poolSet = new Set(poolSet);
+  // Graduation: the bonding curve hands its tokens to the new pool as a plain
+  // transfer. Whatever a pool sends a large amount to is a pool as well.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const t of transfers)
+      if (poolSet.has(t.src) && !poolSet.has(t.dst) && supply && t.amount / supply >= 0.05) {
+        poolSet.add(t.dst);
+        grew = true;
+      }
+  }
   const bal = new Map();
   const add = (w, n) => bal.set(w, Math.max(0, (bal.get(w) || 0) + n));
   const events = [...trades.map((t) => ({ ...t, kind: "trade" })), ...transfers.map((t) => ({ ...t, kind: "move" }))]
@@ -408,6 +440,8 @@ export function rebuildHolders(trades, transfers, supply, poolSet) {
     if (e.kind === "trade") add(e.wallet, e.side === "buy" ? e.tokenAmount : -e.tokenAmount);
     else { add(e.src, -e.amount); add(e.dst, e.amount); }
   }
+  for (const [w, a] of bal)
+    if (supply && a / supply > 0.5) poolSet.add(w);   // nobody real holds half at launch hour
   return [...bal.entries()]
     .filter(([w, a]) => a > 0 && !poolSet.has(w))
     .map(([wallet, amount]) => ({ wallet, amount }))
@@ -415,8 +449,18 @@ export function rebuildHolders(trades, transfers, supply, poolSet) {
     .slice(0, 50);
 }
 
+const QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112",   // wrapped SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  // USDT
+]);
+const LIQUIDITY_TYPES = /LIQUIDITY|POSITION|POOL|DEPOSIT|WITHDRAW/i;
+
 export function parseActivity(txs, mint) {
   const trades = [], transfers = [], counter = new Map();
+  // Liquidity added or pulled. A swap pays one side and receives the other;
+  // withdrawing liquidity hands back BOTH the token and the quote at once.
+  const liquidity = [];
   for (const tx of txs) {
     if (tx.transactionError) continue;
     const payer = tx.feePayer;
@@ -428,6 +472,29 @@ export function parseActivity(txs, mint) {
     const acc = (tx.accountData || []).find((a) => a.account === payer);
     const sol = (acc?.nativeBalanceChange || 0) / LAMPORTS;
     const feeSol = typeof tx.fee === "number" ? tx.fee / LAMPORTS : null;
+
+    // liquidity in or out, before treating anything as a trade
+    const WSOL = "So11111111111111111111111111111111111111112";
+    const quoteMoves = (tx.tokenTransfers || []).filter((t) => QUOTE_MINTS.has(t.mint));
+    const stableIn = quoteMoves.filter((t) => t.toUserAccount === payer && t.mint !== WSOL)
+      .reduce((s2, t) => s2 + (t.tokenAmount || 0), 0);
+    const stableOut = quoteMoves.filter((t) => t.fromUserAccount === payer && t.mint !== WSOL)
+      .reduce((s2, t) => s2 + (t.tokenAmount || 0), 0);
+    const quoteIn = sol > MIN_SWAP_SOL * 5 || stableIn > 1;
+    const quoteOut = sol < -MIN_SWAP_SOL * 5 || stableOut > 1;
+    const liquidityType = tx.type !== "SWAP" && LIQUIDITY_TYPES.test(tx.type || "");
+    const lp = (kind, tokens) => liquidity.push({
+      sig: tx.signature, wallet: payer, ts: tx.timestamp, slot: tx.slot, kind,
+      tokenAmount: tokens,
+      quoteSol: Math.round(Math.abs(sol) * 1000) / 1000,
+      quoteUsd: Math.round(kind === "remove" ? stableIn : stableOut),
+    });
+
+    if (delta > 0 && quoteIn) { lp("remove", delta); continue; }       // got both sides back
+    if (delta > 0 && liquidityType && !quoteOut) { lp("remove", delta); continue; }
+    if (delta < 0 && liquidityType && !quoteIn) { lp("add", -delta); continue; }
+    if (delta < 0 && quoteOut) { lp("add", -delta); continue; }          // put both sides in
+
     const isSwap = tx.type === "SWAP" || Math.abs(sol) > MIN_SWAP_SOL;
     if (delta !== 0 && isSwap) {
       const side = delta > 0 ? "buy" : "sell";
@@ -450,7 +517,8 @@ export function parseActivity(txs, mint) {
   const pools = [...counter.entries()]
     .filter(([, n]) => trades.length && n >= 0.2 * trades.length)
     .map(([w]) => w);
-  return { trades, transfers, pools };
+  // raw counts too, so callers reading history in chunks can add them up
+  return { trades, transfers, pools, liquidity, counterparties: Object.fromEntries(counter) };
 }
 
 // For each launch wallet: how much it sold vs. sent to other wallets.
@@ -529,7 +597,7 @@ export async function buildToken(key, mint, { asOf = null, budgetMs = null, page
   const early = earlyMissing
     ? [...recent].sort((a, b) => (a.slot || 0) - (b.slot || 0))
     : earlyRes.value;
-  const holders = holdersRes.status === "fulfilled" ? holdersRes.value : [];
+  const holders = holdersRes.status === "fulfilled" ? await h.holderOwners(holdersRes.value) : [];
   const mk = marketRes.status === "fulfilled" ? marketRes.value
     : { market: null, name: "", symbol: "", info: null, pool: null };
   if (!early.length) throw new Error("No transactions found for this token");
@@ -541,6 +609,7 @@ export async function buildToken(key, mint, { asOf = null, budgetMs = null, page
   const first = early[0];
   const dev = first.feePayer;
   const all = parseActivity(txs, mint);
+  const liquidityEvents = asOf ? all.liquidity.filter((t) => t.ts <= asOf) : all.liquidity;
   const trades = asOf ? all.trades.filter((t) => t.ts <= asOf) : all.trades;
   const transfers = asOf ? all.transfers.filter((t) => t.ts <= asOf) : all.transfers;
   const pools = all.pools;
@@ -610,6 +679,7 @@ export async function buildToken(key, mint, { asOf = null, budgetMs = null, page
     bundleFlows: flows, pastLaunches,
     exclude: pools, market: asOf ? null : mk.market, social, candles,
     partialHistory: earlyMissing,
+    liquidityEvents,
     nowTs: asOf || Math.floor(Date.now() / 1000),
     rugcheck, launch: launchStage(mk.market?.dex, rugcheck),
   };

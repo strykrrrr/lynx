@@ -20,6 +20,13 @@ const POWERS = {
 };
 
 export const EVM_CHAINS = {
+  ethereum: {
+    name: "Ethereum", rpcEnv: "RPC_ETHEREUM",
+    rpcDefaults: ["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
+    alchemyHost: "https://eth-mainnet.g.alchemy.com/v2/",
+    dex: "ethereum", gecko: "eth", native: "ETH",
+    wrapped: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  },
   bsc: {
     name: "BNB Chain", rpcEnv: "RPC_BSC",
     // public endpoints often refuse calls from cloud hosts, so keep spares
@@ -30,20 +37,23 @@ export const EVM_CHAINS = {
       "https://bsc-dataseed.binance.org",
     ],
     alchemyHost: "https://bnb-mainnet.g.alchemy.com/v2/",
-    dex: "bsc", gecko: "bsc",
+    dex: "bsc", gecko: "bsc", native: "BNB",
+    wrapped: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
   },
   base: {
     name: "Base", rpcEnv: "RPC_BASE",
     rpcDefaults: ["https://mainnet.base.org", "https://base-rpc.publicnode.com", "https://base.llamarpc.com"],
     alchemyHost: "https://base-mainnet.g.alchemy.com/v2/",
-    dex: "base", gecko: "base",
+    dex: "base", gecko: "base", native: "ETH",
+    wrapped: "0x4200000000000000000000000000000000000006",
   },
   robinhood: {
     name: "Robinhood Chain", rpcEnv: "RPC_ROBINHOOD",
     // Robinhood's own endpoint is free but rate limited, so it's only the fallback
     rpcDefaults: ["https://rpc.mainnet.chain.robinhood.com"],
     alchemyHost: "https://robinhood-mainnet.g.alchemy.com/v2/",
-    dexEnv: "DEXSCREENER_ROBINHOOD", dex: "robinhood", gecko: "robinhood",
+    dexEnv: "DEXSCREENER_ROBINHOOD", dex: "robinhood", gecko: "robinhood", native: "ETH",
+    wrappedEnv: "WRAPPED_ROBINHOOD",
   },
 };
 
@@ -111,18 +121,21 @@ export function decodeTransfers(logs) {
 }
 
 // Transfers to and from the pool are trades; everything else is a plain move.
-export function splitTransfers(transfers, pool, decimals, priceUsd, blockTimes) {
+export function splitTransfers(transfers, pools, decimals, priceUsd, blockTimes) {
   const unit = 10 ** decimals;
   const trades = [], moves = [];
-  const p = (pool || "").toLowerCase();
+  const routing = pools instanceof Set
+    ? pools : new Set([String(pools || "").toLowerCase()].filter(Boolean));
   for (const t of transfers) {
     const amount = Number(t.value) / unit;
     if (!amount) continue;
     const ts = blockTimes.get(t.block) ?? t.block;   // falls back to block height
-    if (t.from === p || t.to === p) {
-      const side = t.from === p ? "buy" : "sell";
+    const fromPool = routing.has(t.from), toPool = routing.has(t.to);
+    if (fromPool && toPool) continue;                  // routed between contracts, not a trade
+    if (fromPool || toPool) {
+      const side = fromPool ? "buy" : "sell";
       trades.push({
-        sig: `${t.tx}:${t.index}`, wallet: side === "buy" ? t.to : t.from,
+        sig: `${t.tx}:${t.index}`, wallet: fromPool ? t.to : t.from,
         ts, slot: t.block, side, tokenAmount: amount,
         solAmount: (amount * (priceUsd || 0)) / SOL_USD_GUESS, feeSol: null,
       });
@@ -212,15 +225,48 @@ export async function buildEvmToken({ chain, token, env, fetchMarket }) {
     for (const b of blocks) if (!blockTimes.has(b)) blockTimes.set(b, Math.round(known[0][1] + (b - known[0][0]) * perBlock));
   }
 
+  // Which of the busiest counterparties are contracts? Pools, routers and
+  // Uniswap v4's shared PoolManager all look like wallets in the logs, and would
+  // otherwise link every trader into one giant "cluster".
+  const hits = new Map();
+  for (const t of transfers)
+    for (const a of [t.from, t.to]) if (a !== ZERO) hits.set(a, (hits.get(a) || 0) + 1);
+  const busiest = [...hits.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([a]) => a);
+  const contracts = new Set();
+  await Promise.all(busiest.map(async (a) => {
+    try {
+      const code = await rpc("eth_getCode", [a, "latest"]);
+      if (code && code !== "0x") contracts.add(a);
+    } catch { /* unknown: leave it as a wallet */ }
+  }));
+  if (/^0x[0-9a-f]{40}$/.test(pool)) contracts.add(pool);
+
   const priceUsd = market.priceUsd || 0;
-  const { trades, moves } = splitTransfers(transfers, pool, decimals, priceUsd, blockTimes);
-  const bal = balancesFrom(transfers, decimals);
-  const exclude = [pool, ZERO, "0x000000000000000000000000000000000000dead"].filter(Boolean);
-  const holders = [...bal.entries()]
-    .filter(([w, a]) => a > 0 && !exclude.includes(w))
-    .map(([wallet, amount]) => ({ wallet, amount }))
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 50);
+  const { trades, moves } = splitTransfers(transfers, contracts, decimals, priceUsd, blockTimes);
+  const exclude = [...contracts, ZERO, "0x000000000000000000000000000000000000dead"];
+
+  // With only part of the history, rebuilt balances are wrong. Ask the token
+  // contract for the real balance of the wallets we've seen most.
+  let holders;
+  if (reachedLaunch) {
+    const bal = balancesFrom(transfers, decimals);
+    holders = [...bal.entries()]
+      .filter(([w, a]) => a > 0 && !exclude.includes(w))
+      .map(([wallet, amount]) => ({ wallet, amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 50);
+  } else {
+    const active = [...hits.entries()].filter(([a]) => !exclude.includes(a))
+      .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([a]) => a);
+    const unit = 10 ** decimals;
+    const read = await Promise.all(active.map(async (wallet) => {
+      try {
+        const raw = await rpc("eth_call", [{ to: addr, data: "0x70a08231" + wallet.slice(2).padStart(64, "0") }, "latest"]);
+        return { wallet, amount: Number(hexToBig(raw)) / unit };
+      } catch { return { wallet, amount: 0 }; }
+    }));
+    holders = read.filter((h) => h.amount > 0).sort((a, b) => b.amount - a.amount);
+  }
 
   const first = transfers.find((t) => t.from === ZERO);
   const dev = first?.to || trades[0]?.wallet || ZERO;
@@ -241,7 +287,10 @@ export async function buildEvmToken({ chain, token, env, fetchMarket }) {
     totalSupply: supply,
     devWallet: dev,
     launchSlot: transfers[0]?.block ?? 0,
-    launchTs: blockTimes.get(transfers[0]?.block) ?? Math.floor(Date.now() / 1000),
+    // without the launch in view, the pair's creation date is the honest age
+    launchTs: reachedLaunch
+      ? (blockTimes.get(transfers[0]?.block) ?? Math.floor(Date.now() / 1000))
+      : (market.market?.pairCreatedTs ?? blockTimes.get(transfers[0]?.block) ?? Math.floor(Date.now() / 1000)),
     nowTs: Math.floor(Date.now() / 1000),
     trades,
     transfers: moves,
@@ -255,6 +304,7 @@ export async function buildEvmToken({ chain, token, env, fetchMarket }) {
     social: null,
     candles: market.candles,
     partialHistory: !reachedLaunch,
+    holdersSampled: !reachedLaunch,
     contract: { owner, renounced, ...powers },
     launch: { stage: "pool", venue: market.market?.dex || cfg.name, lpLockedPct: null },
   };
