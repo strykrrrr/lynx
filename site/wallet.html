@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lynx: should you copy this wallet?</title>
+  <meta name="description" content="Paste a trader's wallet and see whether copying them makes sense: how early they buy, how fast they sell, and what happens to the coins they leave behind.">
+  <meta property="og:title" content="Should you copy this wallet?">
+  <meta property="og:description" content="Everyone scans coins. Lynx scans the trader.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="Lynx home">
+        <img class="mark mark-img" src="assets/logo.png" alt="" hidden
+             onload="this.hidden=false; this.nextElementSibling.remove()" onerror="this.remove()">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M9 4 L17 17 L31 17 L39 4 L40 22 Q42 38 24 44 Q6 38 8 22 Z" fill="currentColor"/>
+          <path d="M13 26 Q17 22 21 26 Q17 29 13 26 Z M27 26 Q31 22 35 26 Q31 29 27 26 Z" fill="var(--night)"/>
+        </svg>
+        <span>Lynx</span>
+      </a>
+      <nav class="nav" aria-label="Main"><a href="./">Scan a coin</a><a href="record.html">Track record</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero record-hero">
+      <div class="hero-copy">
+        <p class="kicker">Wallet check</p>
+        <h1>Should you copy this wallet?</h1>
+        <p class="lede">Everyone scans coins. Nobody scans the trader. Paste a wallet and Lynx reads their record: how early they get in, how fast they leave, and what happens to the coins behind them.</p>
+        <form id="wallet-form" class="scan" autocomplete="off">
+          <label for="addr">Wallet address</label>
+          <div class="field">
+            <input id="addr" name="addr" spellcheck="false" placeholder="Paste a Solana wallet address">
+            <button type="submit" id="check">Check wallet</button>
+          </div>
+          <p class="help">Works for any wallet: a leaderboard trader, whoever is leading a pump, or your own.</p>
+        </form>
+      </div>
+    </section>
+
+    <section id="out" class="result" aria-live="polite" hidden></section>
+  </main>
+
+  <footer class="foot"><p>Risk signals only, not financial advice.</p><a href="./">Back to the scanner</a></footer>
+
+  <template id="tpl-wallet">
+    <div class="card verdict-card">
+      <div class="verdict">
+        <div class="ring" aria-hidden="true">
+          <svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="52"/><circle class="ring-fill" cx="60" cy="60" r="52"/></svg>
+          <svg class="eye" viewBox="0 0 160 64">
+            <path class="lid" d="M6 32 Q80 -8 154 32 Q80 72 6 32 Z"/>
+            <circle class="iris" cx="80" cy="32" r="22"/>
+            <ellipse class="pupil" cx="80" cy="32" rx="4" ry="17"/>
+          </svg>
+        </div>
+        <div class="verdict-text">
+          <p class="coin"></p>
+          <h2 class="word"></h2>
+          <p class="score"></p>
+        </div>
+      </div>
+      <p class="advice"></p>
+      <dl class="market"></dl>
+    </div>
+
+    <div class="card">
+      <h3>What their record says</h3>
+      <ul class="notes"></ul>
+    </div>
+
+    <div class="card recent-card">
+      <h3>Recent positions</h3>
+      <div class="table-wrap"><table class="positions"><thead><tr>
+        <th>Coin</th><th>In</th><th>Out</th><th>Held</th><th>Entry</th><th>Now</th>
+      </tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="copy-follow">Copy the follow command</button>
+      <span class="links"></span>
+    </div>
+    <p class="disclaimer"></p>
+  </template>
+
+  <script type="module" src="js/wallet.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lynx: who keeps buying at launch</title>
+  <meta name="description" content="Wallets that keep appearing in launch blocks across scanned coins, and what they do next.">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="Lynx home">
+        <img class="mark mark-img" src="assets/logo.png" alt="" hidden
+             onload="this.hidden=false; this.nextElementSibling.remove()" onerror="this.remove()">
+        <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M9 4 L17 17 L31 17 L39 4 L40 22 Q42 38 24 44 Q6 38 8 22 Z" fill="currentColor"/>
+          <path d="M13 26 Q17 22 21 26 Q17 29 13 26 Z M27 26 Q31 22 35 26 Q31 29 27 26 Z" fill="var(--night)"/>
+        </svg>
+        <span>Lynx</span>
+      </a>
+      <nav class="nav" aria-label="Main"><a href="./">Scan a coin</a><a href="wallet.html">Wallet check</a><a href="record.html">Track record</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero record-hero">
+      <div class="hero-copy">
+        <p class="kicker">Early money</p>
+        <h1>Who keeps buying runners at a few thousand.</h1>
+        <p class="lede">Speed isn't information. What counts is entering at a tiny valuation on a coin that then ran, and doing it again. Lynx records the entry market cap of every early buyer it sees, and this is who keeps doing it.</p>
+      </div>
+    </section>
+
+    <section class="card warn-card">
+      <h3>Read this before you copy any of them</h3>
+      <ul class="warn-list">
+        <li><strong>Being early isn't a signal, it's a position.</strong> They buy at a price you can't get. When you buy, you're buying from them.</li>
+        <li><strong>"Launches their own" isn't information, it's their coin.</strong> Those rows are the dev side, not a call worth following.</li>
+        <li><strong>Watch the last two columns.</strong> "Out before a rug" means they sold out minutes before the coin turned, more than once. "Led the dump" means their own selling was most of the collapse. Either way, following their buy means being on the other side of their sell.</li>
+        <li><strong>Check the exit column.</strong> A wallet that sells its whole bag on most coins is selling to whoever followed it.</li>
+        <li><strong>Check what happened to their coins.</strong> If most of them are dead, being early was the entire trade.</li>
+        <li><strong>Run the wallet check</strong> before following anyone, and set a sell alert so you're not last out.</li>
+        <li><strong>One person, many wallets.</strong> Rows group wallets that share a funder or keep appearing in the same launches together, so a crew counts once rather than ten times.</li>
+      </ul>
+    </section>
+
+    <section class="card" id="table-card">
+      <h3>Seen in launch blocks</h3>
+      <p class="status" id="status">Loading…</p>
+      <div class="table-wrap"><table id="table" hidden><thead><tr>
+        <th>Operator</th><th>Kind</th><th>Runners caught</th><th>Out before a rug</th><th>Led the dump</th><th>Typical entry</th><th>Best</th><th>Made</th><th></th>
+      </tr></thead><tbody></tbody></table></div>
+      <p class="help" id="note"></p>
+    </section>
+  </main>
+
+  <footer class="foot"><p>Risk signals only, not financial advice.</p><a href="./">Back to the scanner</a></footer>
+  <script type="module" src="js/insiders.mjs"></script>
+</body>
+</html>

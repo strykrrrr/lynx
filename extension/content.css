@@ -1,0 +1,7 @@
+#lynx-fab {
+  position: fixed; right: 18px; bottom: 18px; z-index: 2147483647;
+  background: #e2a93b; color: #19212a; border: 0; border-radius: 999px;
+  padding: 10px 16px; font: 700 14px/1 system-ui, sans-serif; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.35);
+}
+#lynx-fab:hover { background: #efbd5c; }

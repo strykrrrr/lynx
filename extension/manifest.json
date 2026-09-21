@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Lynx rug scanner",
+  "version": "0.1.0",
+  "description": "Scan any coin without leaving the page: right-click an address, or hit the shortcut.",
+  "permissions": ["contextMenus", "clipboardRead", "storage", "activeTab", "scripting"],
+  "host_permissions": ["https://*/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Lynx" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": [
+      "https://dexscreener.com/*", "https://pump.fun/*", "https://axiom.trade/*",
+      "https://gmgn.ai/*", "https://neo.bullx.io/*", "https://photon-sol.tinyastro.io/*"
+    ],
+    "js": ["content.js"],
+    "css": ["content.css"],
+    "run_at": "document_idle"
+  }],
+  "commands": {
+    "scan-clipboard": {
+      "suggested_key": { "default": "Alt+L" },
+      "description": "Scan the address on the clipboard"
+    }
+  },
+  "icons": { "128": "icon.png" }
+}
